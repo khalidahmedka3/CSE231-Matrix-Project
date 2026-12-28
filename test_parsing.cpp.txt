@@ -1,0 +1,112 @@
+// Matrix Input & Parsing
+#include <iostream>
+#include <string>
+#include <cmath>
+#include <cstdlib>
+using namespace std;
+// Global: shared by all team members
+const int MAX_SIZE = 100;
+struct Matrix {
+    int rows;
+    int cols;
+    float re[MAX_SIZE][MAX_SIZE];   // real parts
+    float im[MAX_SIZE][MAX_SIZE];   // imaginary parts
+};
+// Parsing functions 
+// Converts the whole string to float. Fails on anything left over.
+static bool toFloat(const string& s, float& value) {
+    if (s.empty() || s.find_first_not_of("0123456789.+-eE") != string::npos)
+        return false;
+    char* end;
+    value = strtof(s.c_str(), &end);
+    return *end == '\0' && isfinite(value);
+}
+
+// Accepts: 5, -2.5, 3+4i, 3-i, 4i, -i, i
+static bool parseValue(string s, float& re, float& im) {
+    re = 0;
+    im = 0;
+    if (s.empty()) return false;
+    if (s[s.size() - 1] != 'i') return toFloat(s, re);   // real number only
+
+    s.erase(s.size() - 1);                               // remove the i
+
+    // find the sign between real and img 
+    size_t speration = 0;
+    for (size_t k = 1; k < s.size(); k++)
+        if ((s[k] == '+' || s[k] == '-') && s[k - 1] != 'e' && s[k - 1] != 'E')
+            speration = k;
+    if (speration > 0) {
+        if (!toFloat(s.substr(0, speration), re)) return false;
+        s = s.substr(speration);
+    }
+    if (s == "" || s == "+") { im = 1; return true; }
+    if (s == "-") { im = -1; return true; }
+    return toFloat(s, im);
+}
+bool parseMatrix(const string& text, Matrix& m) {
+    // ignore spaces and '\r' around the whole line only
+    size_t first = text.find_first_not_of(" \t\r\n");
+    size_t last = text.find_last_not_of(" \t\r\n");
+    if (first == string::npos) return false;
+    if (text[first] != '[' || text[last] != ']' || first == last) return false;
+
+    int row = 0, col = 0;
+    string token;
+    m.cols = 0;
+    // start after '[' and stop at ']'
+    for (size_t k = first + 1; k <= last; k++) {
+        char c = text[k];
+        bool endOfRow = (c == ';' || k == last);
+
+        if (c != ' ' && !endOfRow) {
+            token += c;
+            continue;
+        }
+        if (row >= MAX_SIZE || col >= MAX_SIZE) return false;
+        if (!parseValue(token, m.re[row][col], m.im[row][col])) return false;
+        token.clear();
+        col++;
+
+        if (endOfRow) {
+            if (row == 0) m.cols = col;
+            else if (col != m.cols) return false;    // unequal rows
+            row++;
+            col = 0;
+        }
+    }
+    m.rows = row;
+    return true;
+}
+static Matrix m;
+static int failed = 0;
+
+void check(const string& name, bool passed) {
+    cout << (passed ? "PASS  " : "FAIL  ") << name << endl;
+    if (!passed) failed++;
+}
+
+int main() {
+    bool ok = parseMatrix("[1 -2.5;4 5.2]", m);
+    check("real matrix", ok && m.rows == 2 && m.cols == 2 &&
+        m.re[0][1] == -2.5f && m.re[1][1] == 5.2f && m.im[0][0] == 0);
+
+    ok = parseMatrix("[3+4i -i 2i 1.5-i]", m);
+    check("complex values", ok && m.rows == 1 && m.cols == 4 &&
+        m.re[0][0] == 3 && m.im[0][0] == 4 && m.im[0][1] == -1 &&
+        m.im[0][2] == 2 && m.re[0][3] == 1.5f && m.im[0][3] == -1);
+
+    string bad[] = { "", "[]", "1 2", "[1 2", "1 2]", "[1 2;3]",
+                    "[1 2;]", "[;1 2]", "[1 a]", "[1.2.3]", "[--1]",
+                    "[3+]", "[4ii]", "[nan]", "[1,2]", "[[1]]", "[1] 2" };
+    for (const string& s : bad)
+        check("reject " + s, !parseMatrix(s, m));
+
+    string row = "1";
+    for (int k = 1; k < 100; k++) row += " 1";
+    check("100 columns", parseMatrix("[" + row + "]", m) && m.cols == 100);
+    check("101 columns", !parseMatrix("[" + row + " 1]", m));
+
+    cout << "Failed: " << failed << endl;
+    return failed != 0;
+}
